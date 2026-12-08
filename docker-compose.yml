@@ -1,0 +1,21 @@
+# Shared SonarQube MCP over HTTP. Start it with up.js, see README.md.
+name: sonarqube-mcp
+
+services:
+  sonarqube-mcp:
+    image: sonarsource/sonarqube-mcp
+    container_name: sonarqube-mcp
+    init: true
+    restart: unless-stopped
+    ports:
+      # Localhost only: plain HTTP, no TLS. 9180 must match SONARQUBE_HTTP_PORT and HUB_PORT in hub.js.
+      - "127.0.0.1:9180:9180"
+    environment:
+      SONARQUBE_TRANSPORT: http
+      SONARQUBE_HTTP_HOST: 0.0.0.0
+      SONARQUBE_HTTP_PORT: "9180"
+      # Read from .env next to this file, or from the caller's environment.
+      SONARQUBE_URL: ${SONARQUBE_URL:?set SONARQUBE_URL in .env next to docker-compose.yml, see README.md}
+      # No value: passed through from the caller's environment (up.js reads it from the OS keyring).
+      # Optional in HTTP mode; enables analyze_code_snippet and analyzer downloads.
+      SONARQUBE_TOKEN:

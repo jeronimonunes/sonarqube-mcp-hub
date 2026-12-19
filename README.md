@@ -142,7 +142,7 @@ To point a bridge at another hub instead of the local container, set `SONARQUBE_
 ## Storing the token with the OS tools
 
 `set-token.js` is the simplest way, but any tool that writes to the OS keyring works, as long as it uses service `mcp-servers` and account `sonarqube/SONARQUBE_TOKEN`.
-If you use mcp-vault for other MCP servers, it follows the same convention: `node set-secret.js sonarqube/SONARQUBE_TOKEN` there stores the same entry.
+If you use [mcp-vault](https://github.com/jeronimonunes/mcp-vault) for other MCP servers, it follows the same convention: `node set-secret.js sonarqube/SONARQUBE_TOKEN` there stores the same entry.
 
 **Windows** (prompts for the token without echo):
 
@@ -189,8 +189,8 @@ It is visible in `docker inspect sonarqube-mcp` to anyone with access to Docker 
 
 ## Related projects
 
-- mcp-vault: launches stdio MCP servers with credentials from the same OS keyring. Optional; this project works without it.
-- firebird-mcp-server and mysql-mcp-server: other MCP servers in this group.
+- [mcp-vault](https://github.com/jeronimonunes/mcp-vault): launches stdio MCP servers with credentials from the same OS keyring. Optional; this project works without it.
+- [firebird-mcp-server](https://github.com/jeronimonunes/firebird-mcp-server) and [mysql-mcp-server](https://github.com/jeronimonunes/mysql-mcp-server): other MCP servers in this group.
 
 ## License
 

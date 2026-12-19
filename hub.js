@@ -1,7 +1,9 @@
 // Shared logic to make sure the hub container is up.
 // Logs go to stderr because stdout is the MCP channel in stdio-bridge.js.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getStoredToken } from "./token.js";
 
@@ -11,6 +13,8 @@ export const HUB_MCP_URL = `http://127.0.0.1:${HUB_PORT}/mcp`;
 const HUB_HEALTH_URL = `http://127.0.0.1:${HUB_PORT}/health`;
 const COMPOSE_FILE = fileURLToPath(new URL("./docker-compose.yml", import.meta.url));
 const UP_SCRIPT = fileURLToPath(new URL("./up.js", import.meta.url));
+const DOCKER_START_LOCK_FILE = join(tmpdir(), "sonarqube-mcp-hub-docker-start.lock");
+const ABANDONED_LOCK_AGE_MILLISECONDS = 3 * 60_000;
 
 const log = (message) => console.error(`sonarqube-mcp-hub: ${message}`);
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -37,6 +41,9 @@ function isDockerRunning() {
 function startDockerDesktop() {
   switch (process.platform) {
     case "win32": {
+      // Launching the exe while Docker Desktop is already starting opens its window; the CLI does not.
+      const cliStart = spawnSync("docker", ["desktop", "start", "--detach"], { stdio: "ignore", windowsHide: true });
+      if (cliStart.status === 0) return true;
       const dockerDesktopExe = "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe";
       if (!existsSync(dockerDesktopExe)) return false;
       spawnSync("cmd", ["/c", "start", "", dockerDesktopExe], { stdio: "ignore", windowsHide: true });
@@ -47,6 +54,40 @@ function startDockerDesktop() {
     default:
       // Docker Desktop for Linux runs as a user service; a native Docker Engine needs root to start.
       return spawnSync("systemctl", ["--user", "start", "docker-desktop"], { stdio: "ignore" }).status === 0;
+  }
+}
+
+function tryAcquireDockerStartLock() {
+  try {
+    const lockAgeMilliseconds = Date.now() - statSync(DOCKER_START_LOCK_FILE).mtimeMs;
+    if (lockAgeMilliseconds > ABANDONED_LOCK_AGE_MILLISECONDS) rmSync(DOCKER_START_LOCK_FILE, { force: true });
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+  }
+  try {
+    writeFileSync(DOCKER_START_LOCK_FILE, String(process.pid), { flag: "wx" });
+    return true;
+  } catch (err) {
+    if (err.code === "EEXIST") return false;
+    throw err;
+  }
+}
+
+// Several sessions may open at once; only one of them starts Docker Desktop, the others just wait.
+async function ensureDockerRunning(deadline) {
+  if (isDockerRunning()) return;
+  const ownsDockerStart = tryAcquireDockerStartLock();
+  try {
+    if (ownsDockerStart && !isDockerRunning()) {
+      log("Docker is not running, starting Docker Desktop...");
+      if (!startDockerDesktop()) {
+        const hint = process.platform === "linux" ? " Start the Docker Engine with: sudo systemctl start docker" : "";
+        throw new Error(`could not start Docker Desktop.${hint}`);
+      }
+    }
+    if (!(await waitUntil(async () => isDockerRunning(), deadline))) throw new Error("Docker did not respond in time.");
+  } finally {
+    if (ownsDockerStart) rmSync(DOCKER_START_LOCK_FILE, { force: true });
   }
 }
 
@@ -82,14 +123,7 @@ export async function ensureHubRunning({ timeoutMilliseconds = 3 * 60_000, runCo
 
   assertComposeConfigValid();
 
-  if (!isDockerRunning()) {
-    log("Docker is not running, starting Docker Desktop...");
-    if (!startDockerDesktop()) {
-      const hint = process.platform === "linux" ? " Start the Docker Engine with: sudo systemctl start docker" : "";
-      throw new Error(`could not start Docker Desktop.${hint}`);
-    }
-    if (!(await waitUntil(async () => isDockerRunning(), deadline))) throw new Error("Docker did not respond in time.");
-  }
+  await ensureDockerRunning(deadline);
 
   log("starting the container...");
   const composeSucceeded = runDockerCompose(["up", "-d"], { ...process.env, SONARQUBE_TOKEN: getHubToken() });

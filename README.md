@@ -112,15 +112,17 @@ The bridge works the same way for all of them, keeps the token in the keyring, a
 - **Hub already up:** the bridge connects right away (a single health check).
 - **Container missing or stopped:** the bridge runs `up.js` in a detached process and waits for `/health`. A cold start takes about 6–30 seconds.
 - **Docker Desktop closed:** the detached start also launches Docker Desktop. That can take longer than a client's startup limit (Claude Code waits 30 seconds by default; see `MCP_TIMEOUT`). The start keeps going in the background, so reconnect (`/mcp` in Claude Code) or open a new session after a minute.
-- **Several sessions at once:** they may all try to start the hub; Compose handles it, and each bridge just waits for `/health`.
+- **Several sessions at once:** only one starts Docker Desktop (a lock file in the temp folder), the others wait for it. They may all try to start the hub; Compose handles it, and each bridge just waits for `/health`.
 
 How Docker is started:
 
 | System | What it runs |
 |---|---|
-| Windows | `C:\Program Files\Docker\Docker\Docker Desktop.exe` |
+| Windows | `docker desktop start --detach`, or `C:\Program Files\Docker\Docker\Docker Desktop.exe` if that fails |
 | macOS | `open -a Docker` |
 | Linux | `systemctl --user start docker-desktop` (Docker Desktop for Linux) |
+
+To keep the Docker Desktop window closed when it starts, turn off **Open Docker Dashboard when Docker Desktop starts** in its settings (General).
 
 With Docker Engine on Linux, starting the daemon needs root, so the start fails with a hint to run `sudo systemctl start docker`.
 Your user also needs to be in the `docker` group to run `docker` without `sudo`.
